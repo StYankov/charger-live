@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+backups/
+*.key
+*.pem
+*.age
+*.dump
+*.sqlite*
+.DS_Store
+/sync

@@ -1,0 +1,63 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    networks: [private]
+    environment:
+      POSTGRES_DB: charger
+      POSTGRES_USER: charger_owner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set owner password}
+      API_PASSWORD: ${API_PASSWORD:?Set API password}
+      BACKUP_PASSWORD: ${BACKUP_PASSWORD:?Set backup password}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+      - ./schema.sql:/db/schema.sql:ro
+      - ./grants.sql:/db/grants.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "charger_owner", "-d", "charger"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [private, proxy]
+    ports:
+      - "127.0.0.1:${API_PORT:-18766}:8080"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      LISTEN: "0.0.0.0:8080"
+      PGHOST: db
+      PGUSER: charger_api
+      PGDATABASE: charger
+      PGSSLMODE: disable
+      PGPASSWORD: ${API_PASSWORD:?Set API password}
+  backup:
+    build:
+      context: .
+      dockerfile: Dockerfile.backup
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [private]
+    volumes:
+      - ./backups:/backups
+    environment:
+      AGE_RECIPIENT: ${AGE_RECIPIENT:?Set public age recipient}
+      PGHOST: db
+      PGUSER: charger_backup
+      PGDATABASE: charger
+      PGPASSWORD: ${BACKUP_PASSWORD:?Set backup password}
+volumes:
+  pgdata:
+networks:
+  private:
+    internal: true
+  proxy:
